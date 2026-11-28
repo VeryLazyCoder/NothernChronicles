@@ -119,7 +119,48 @@ public class GameEngine {
     private MatchState readyNextRoundCommandHandler(MatchState state, PlayerState player) {
         if (!state.phase().equals(MatchPhase.ROUND_OVER))
             throw new RuleViolationException(ErrorCode.INVALID_PHASE, "Round must be over, but not the game entirely");
-        throw new UnsupportedOperationException("Not supported yet.");
+        if (state.ready().contains(player.id()))
+            throw new RuleViolationException(ErrorCode.ALREADY_READY, "You already ready for the next round");
+
+        if (state.ready().isEmpty()){
+            return state.withReady(Set.of(player.id()))
+                    .withLogsAddRow(String.format("[%s] id[%s] готов к следующему раунду", player.name(), player.id().id()));
+        }
+
+        for (var p : state.players())
+            state = state.withUpdatedPlayer(p.withRoundEndCleanup());
+        state = state.withWeather(Set.of())
+                .withReady(Set.of())
+                .withRound(state.round() + 1);
+
+        var lastResult = state.results().getLast();
+        PlayerId newActivePlayerIdToStart;
+        var currentStarterPlayer = state.starterId();
+        if (lastResult.winner().isEmpty())
+            newActivePlayerIdToStart = state.players().stream().filter(p -> !p.id().equals(currentStarterPlayer))
+                    .findFirst().orElseThrow().id();
+        else {
+            newActivePlayerIdToStart = state.players().stream().filter(p -> !p.id().equals(lastResult.winner().get()))
+                    .findFirst().orElseThrow().id();
+        }
+
+        var playerToStartNextRound = state.players().stream().filter(p -> p.id().equals(newActivePlayerIdToStart))
+                .findFirst().orElseThrow();
+        state = state.withStarter(newActivePlayerIdToStart)
+                .withLogsAddRow(String.format("Начался раунд %d. Рука сохраняется, добора нет.", state.round()));
+        if (playerToStartNextRound.hand().isEmpty()){
+            var otherPlayer = state.players().stream().filter(p -> !p.id().equals(newActivePlayerIdToStart)).
+                    findFirst().orElseThrow();
+            if (otherPlayer.hand().isEmpty())
+                return finishRound(state);
+            state = state.withActivePlayer(otherPlayer.id())
+                    .withLogsAddRow(String.format("[%s] id[%s]: рука пуста, пас до конца раунда.", playerToStartNextRound.name(),
+                            playerToStartNextRound.id().id()));
+        }
+        else
+            state = state.withActivePlayer(newActivePlayerIdToStart);
+
+        return state.withPhase(MatchPhase.PLAYING);
     }
 
     private MatchState finishRound(MatchState state) {

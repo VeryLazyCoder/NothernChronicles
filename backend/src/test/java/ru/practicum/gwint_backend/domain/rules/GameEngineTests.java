@@ -1,14 +1,15 @@
 package ru.practicum.gwint_backend.domain.rules;
 import org.junit.jupiter.api.*;
-import org.springframework.lang.NonNull;
 import ru.practicum.gwint_backend.domain.command.PassCommand;
 import ru.practicum.gwint_backend.domain.command.PlayCardCommand;
+import ru.practicum.gwint_backend.domain.command.ReadyNextRoundCommand;
 import ru.practicum.gwint_backend.domain.error.ErrorCode;
 import ru.practicum.gwint_backend.domain.error.RuleViolationException;
 import ru.practicum.gwint_backend.domain.model.*;
 import ru.practicum.gwint_backend.infrastructure.catalog.JsonCardCatalog;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -150,6 +151,162 @@ public class GameEngineTests {
                 () -> gameEngine.apply(match, player1, new PlayCardCommand(instanceId, Row.RANGED)));
         assertEquals(ErrorCode.INVALID_TARGET, exception.getErrorCode());
     }
+
+    @DisplayName("Две победы одной стороны, проверка корректного перехода между раундами")
+    @Test
+    void checkVictoryAfterWinningTwoRoundsByOnePlayer()
+    {
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        assertEquals(MatchPhase.ROUND_OVER, match.phase());
+        assertEquals(1, match.results().size());
+        assertEquals(2, match.players().getFirst().lives());
+        assertEquals(1, match.players().get(1).lives());
+        assertThrows(RuleViolationException.class, () -> gameEngine.apply(match, player2, new PassCommand()));
+
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+        assertEquals(MatchPhase.ROUND_OVER, match.phase());
+        assertEquals(1, match.players().getFirst().board().allCards().size());
+        assertEquals(1, match.round());
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        assertEquals(MatchPhase.PLAYING, match.phase());
+        assertEquals(2, match.round());
+        assertEquals(match.activePlayerId(), match.starterId());
+        assertEquals(player2, match.starterId());
+        assertEquals(0, match.players().getFirst().board().allCards().size());
+
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        assertEquals(MatchPhase.MATCH_OVER, match.phase());
+        assertEquals(player1, match.winner());
+        assertEquals(0, match.players().get(1).lives());
+        assertEquals(2, match.results().size());
+    }
+
+    @DisplayName("Проверка победы в 3м раунде при счёте 1-1")
+    @Test
+    void checkVictoryInThirdRoundAfterOneOneScore(){
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        assertEquals(1, getPlayer(match, player2).lives());
+        assertEquals(2, getPlayer(match, player1).lives());
+
+        match = playCard(match, player2, "wolf", Row.MELEE);
+        match = playCard(match, player1, "warden", Row.MELEE);
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        assertEquals(1, getPlayer(match, player2).lives());
+        assertEquals(1, getPlayer(match, player1).lives());
+
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        assertEquals(MatchPhase.MATCH_OVER, match.phase());
+        assertNotNull(match.winner());
+        assertEquals(player1, match.winner());
+    }
+
+    @DisplayName("Проверка смены начинающего раунд при изначальном пасе и взаимный проигрыш после взаимных пасов" +
+            " во втором раунде")
+    @Test
+    void checkChangingActivePlayerAfterDrawInRoundAndMutualDefeat(){
+        match = gameEngine.apply(match, player1, new PassCommand());
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+        assertEquals(1, getPlayer(match, player2).lives());
+        assertEquals(1, getPlayer(match, player1).lives());
+        assertTrue(match.results().getFirst().winner().isEmpty());
+        assertEquals(player2, match.starterId());
+
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        assertEquals(MatchPhase.MATCH_OVER, match.phase());
+        assertEquals(2, match.results().size());
+        assertNull(match.winner());
+    }
+
+    @DisplayName("Проверка выдачи автопаса и перехода хода при пустой руке в начале раунда.")
+    @Test
+     void checkAutoPassAndChangeTurnIfPlayerHasEmptyHand(){
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = playCard(match, player2, "hero", Row.MELEE);
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = playCard(match, player2, "catapult", Row.SIEGE);
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = playCard(match, player1, "warden", Row.MELEE);
+        match = playCard(match, player1, "warden", Row.MELEE);
+        match = playCard(match, player1, "warden", Row.MELEE);
+        match = playCard(match, player1, "rider", Row.MELEE);
+        match = playCard(match, player1, "rider", Row.MELEE);
+        match = playCard(match, player1, "rider", Row.MELEE);
+        match = playCard(match, player1, "frost", null);
+        assertEquals(MatchPhase.ROUND_OVER, match.phase());
+        assertEquals(1, getPlayer(match, player1).lives());
+
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+        assertEquals(player1, match.starterId());
+        assertTrue(getPlayer(match, player1).isPassed());
+        assertEquals(player2, match.activePlayerId());
+        assertEquals(MatchPhase.PLAYING, match.phase());
+    }
+
+    @DisplayName("Проверка авторассчёта раунда и его завершении при пустой руке у обоих игроков")
+    @Test
+    void checkAutoEndingRoundIfItStartedEmptyHanded(){
+        match = playCard(match, player1, "wolf", Row.MELEE);
+        match = match.withUpdatedPlayer(getPlayerWithEmptyHand(match, player1));
+        match = match.withUpdatedPlayer(getPlayerWithEmptyHand(match, player2));
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        assertEquals(MatchPhase.ROUND_OVER, match.phase());
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+
+        assertEquals(MatchPhase.MATCH_OVER, match.phase());
+        assertNotNull(match.winner());
+        assertEquals(player1, match.winner());
+    }
+
+    @DisplayName("Проверка обработки различных ошибок")
+    @Test
+    void checkCorrectHandlingDifferentCommandExceptions(){
+        var exception = assertThrows(RuleViolationException.class,
+                () -> gameEngine.apply(match, new PlayerId("Unexisting"), new PassCommand()));
+        assertEquals(ErrorCode.FORBIDDEN, exception.getErrorCode());
+
+        assertEquals(MatchPhase.PLAYING, match.phase());
+        exception = assertThrows(RuleViolationException.class,
+                () -> gameEngine.apply(match, player1, new ReadyNextRoundCommand()));
+        assertEquals(ErrorCode.INVALID_PHASE, exception.getErrorCode());
+
+        match = gameEngine.apply(match, player1, new PassCommand());
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new ReadyNextRoundCommand());
+        exception = assertThrows(RuleViolationException.class,
+                () -> gameEngine.apply(match, player1, new ReadyNextRoundCommand()));
+        assertEquals(ErrorCode.ALREADY_READY, exception.getErrorCode());
+        match = gameEngine.apply(match, player2, new ReadyNextRoundCommand());
+
+        match = gameEngine.apply(match, player2, new PassCommand());
+        match = gameEngine.apply(match, player1, new PassCommand());
+        assertEquals(MatchPhase.MATCH_OVER, match.phase());
+        exception = assertThrows(RuleViolationException.class,
+                () -> gameEngine.apply(match, player1, new PassCommand()));
+        assertEquals(ErrorCode.INVALID_PHASE, exception.getErrorCode());
+        exception = assertThrows(RuleViolationException.class,
+                () -> gameEngine.apply(match, player1, new PlayCardCommand(new InstanceId(""), Row.MELEE)));
+        assertEquals(ErrorCode.INVALID_PHASE, exception.getErrorCode());
+    }
+
     private MatchState playCard(MatchState state, PlayerId playerId, String cardName, Row row) {
         var cardId = new CardId(cardName);
         var stateWithCard = ensureInHand(cardId, state, playerId);
@@ -176,7 +333,6 @@ public class GameEngineTests {
         return state.withUpdatedPlayer(player);
     }
 
-    @NonNull
     private static PlayerState getPlayer(MatchState state, PlayerId playerId) {
         return state.players().stream()
                 .filter(p -> p.id().equals(playerId))
@@ -193,5 +349,13 @@ public class GameEngineTests {
                 .findFirst()
                 .orElseThrow()
                 .instanceId();
+    }
+
+    private PlayerState getPlayerWithEmptyHand(MatchState state, PlayerId playerId)
+    {
+        var player = getPlayer(state, playerId);
+        var newDeck = new ArrayList<>(player.deck());
+        newDeck.addAll(player.hand());
+        return player.withDeck(newDeck).withHand(List.of());
     }
 }
