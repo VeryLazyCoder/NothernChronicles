@@ -12,7 +12,7 @@ import java.io.InputStream;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import com.fasterxml.jackson.databind.*;
+import tools.jackson.databind.json.JsonMapper;
 
 public class JsonCardCatalog implements CardCatalog {
     private List<CardDefinition> cards;
@@ -45,9 +45,7 @@ public class JsonCardCatalog implements CardCatalog {
     }
 
     private List<CardDefinition> loadCardsFromJson() {
-        var mapper = new ObjectMapper();
-
-        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        var mapper = JsonMapper.builder().build();
 
         try(InputStream inputStream = getClass().getClassLoader().getResourceAsStream("cards.json")) {
             if(inputStream == null)
