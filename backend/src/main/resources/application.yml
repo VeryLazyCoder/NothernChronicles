@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: gwint-backend
+
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: GWINT_SESSION
+        http-only: true
+        same-site: lax
+        secure: true
+
+app:
+  cors:
+    allowed-origins: []
+  session:
+    max-active: 1000
+  room:
+    ttl: 10m
+    cleanup-interval: 1m
+  match:
+    finished-ttl: 10m
+  scheduling:
+    enabled: true
